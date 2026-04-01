@@ -5,7 +5,7 @@ import anthropic
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
-from pathbagger import BagResult, bag
+from pathbagger import bag
 
 load_dotenv()
 
@@ -64,31 +64,18 @@ async def get_openai_response(prompt: str) -> str:
     return content
 
 
-def print_bagged_results(provider_name: str, results: list[BagResult[str]]) -> None:
-    print(f"--- {provider_name} ---")
-
-    for result in results:
-        attempt = result.index + 1
-
-        if result.ok:
-            print(f"[attempt {attempt}] success")
-            print(result.value)
-            print()
-            continue
-
-        print(f"[attempt {attempt}] error")
-        print(f"{result.exception_type}: {result.error}")
-        print()
-
-
 async def main() -> None:
-    prompt = "Say hello in one sentence."
+    prompt = "Who is the best surfer in the world? Just give me a name, no other text."
 
-    anthropic_results = await get_anthropic_response(prompt)
-    print_bagged_results("Anthropic (Claude)", anthropic_results)
+    anthropic_response = await get_anthropic_response(prompt)
+    openai_response = await get_openai_response(prompt)
 
-    openai_results = await get_openai_response(prompt)
-    print_bagged_results("OpenAI (GPT-4.1)", openai_results)
+    print("--- Anthropic (Claude) ---")
+    print(anthropic_response)
+    print()
+
+    print("--- OpenAI (GPT-4.1) ---")
+    print(openai_response)
 
 
 if __name__ == "__main__":

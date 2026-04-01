@@ -5,3 +5,4 @@ __pycache__/
 .pathbagger/
 ui/node_modules/
 ui/dist/
+*.egg-info/

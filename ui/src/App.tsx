@@ -28,7 +28,7 @@ const POLL_INTERVAL_MS = 1500
 
 const formatDateTime = (value: number | null) => {
   if (!value) {
-    return 'Waiting...'
+    return '—'
   }
 
   return new Intl.DateTimeFormat(undefined, {
@@ -38,7 +38,29 @@ const formatDateTime = (value: number | null) => {
   }).format(new Date(value * 1000))
 }
 
-const formatDuration = (durationMs: number) => `${durationMs.toFixed(2)} ms`
+const formatRelativeTime = (value: number | null) => {
+  if (!value) {
+    return '—'
+  }
+
+  const deltaMs = Date.now() - value * 1000
+
+  if (deltaMs < 5_000) {
+    return 'Just now'
+  }
+
+  if (deltaMs < 60_000) {
+    return `${Math.floor(deltaMs / 1000)}s ago`
+  }
+
+  if (deltaMs < 3_600_000) {
+    return `${Math.floor(deltaMs / 60_000)}m ago`
+  }
+
+  return `${Math.floor(deltaMs / 3_600_000)}h ago`
+}
+
+const formatDuration = (durationMs: number) => `${durationMs.toFixed(1)}ms`
 
 const getFunctionLabel = (functionName: string) => {
   const nameParts = functionName.split('.')
@@ -53,7 +75,7 @@ const getResultLabel = (result: BagResult) => {
   return `Shadow ${result.index}`
 }
 
-function App() {
+const App = () => {
   const [ensembles, setEnsembles] = useState<BagEnsemble[]>([])
   const [selectedBagId, setSelectedBagId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -130,202 +152,226 @@ function App() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100">
-      <div className="mx-auto flex min-h-screen max-w-7xl flex-col px-4 py-6 sm:px-6 lg:px-8">
-        <header className="mb-6 flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl shadow-slate-950/40">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium uppercase tracking-[0.2em] text-violet-300">Pathbagger</p>
-              <h1 className="mt-2 text-3xl font-semibold text-white">Bag Dev Server</h1>
-              <p className="mt-2 max-w-3xl text-sm text-slate-400">
-                Inspect bagged ensembles while your Python app keeps its normal control flow.
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <div
-                aria-label={isServerReachable ? 'Dev server connected' : 'Dev server disconnected'}
-                className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
-                  isServerReachable
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-                    : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
-                }`}
-              >
-                {isServerReachable ? 'Connected' : 'Disconnected'}
-              </div>
-            </div>
+    <main className="flex min-h-screen flex-col bg-app-bg text-stone-900">
+      <header className="flex items-center justify-between border-b border-stone-200 bg-white px-6 py-4">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-base font-semibold tracking-tight text-stone-950">Pathbagger</h1>
+          <span className="text-sm text-stone-400">Inspector</span>
+        </div>
+
+        <div className="flex items-center gap-5 text-xs text-stone-500">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`size-2 rounded-full ${isServerReachable ? 'bg-emerald-500' : 'bg-rose-400'}`}
+            />
+            <span
+              aria-label={isServerReachable ? 'Dev server connected' : 'Dev server disconnected'}
+              className={isServerReachable ? 'text-stone-700' : 'text-rose-600'}
+            >
+              {isServerReachable ? 'Connected' : 'Disconnected'}
+            </span>
+          </div>
+          <span className="hidden text-stone-300 sm:inline" aria-hidden="true">/</span>
+          <span className="hidden sm:inline">
+            {lastUpdatedAt ? new Date(lastUpdatedAt).toLocaleTimeString() : 'Syncing...'}
+          </span>
+          <span className="hidden text-stone-300 md:inline" aria-hidden="true">/</span>
+          <span className="hidden font-mono md:inline">{API_BASE_URL}</span>
+        </div>
+      </header>
+
+      {errorMessage ? (
+        <div className="border-b border-rose-200 bg-rose-50 px-6 py-2.5 text-xs text-rose-700">
+          {errorMessage}
+        </div>
+      ) : null}
+
+      <div className="flex flex-1 overflow-hidden">
+        <aside className="flex w-80 shrink-0 flex-col border-r border-stone-200 bg-white">
+          <div className="flex items-baseline justify-between border-b border-stone-200 px-5 py-3">
+            <h2 className="text-sm font-semibold text-stone-950">Ensembles</h2>
+            <span className="text-xs text-stone-400">{ensembles.length}</span>
           </div>
 
-          <div className="grid gap-3 text-sm text-slate-400 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">API</p>
-              <p className="mt-2 break-all font-mono text-xs text-slate-200">{API_BASE_URL}</p>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Ensembles</p>
-              <p className="mt-2 text-xl font-semibold text-white">{ensembles.length}</p>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Last Poll</p>
-              <p className="mt-2 text-sm text-slate-200">
-                {lastUpdatedAt ? new Date(lastUpdatedAt).toLocaleTimeString() : 'Waiting...'}
-              </p>
-            </div>
-          </div>
-
-          {errorMessage ? (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
-              {errorMessage}
-            </div>
-          ) : null}
-        </header>
-
-        <section className="grid flex-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-          <aside className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white">Recent Ensembles</h2>
-              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Polling</p>
-            </div>
-
+          <div className="flex-1 overflow-y-auto">
             {isLoading ? (
-              <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 text-sm text-slate-400">
-                Loading inspector data...
+              <div className="px-5 py-10 text-center">
+                <p className="text-sm text-stone-500">Loading runs...</p>
               </div>
             ) : null}
 
             {!isLoading && ensembles.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/50 p-5 text-sm text-slate-400">
-                No bagged ensembles yet. Start the dev server, then run Python code using <code>@bag(...)</code>.
+              <div className="px-5 py-10 text-center">
+                <p className="text-sm font-medium text-stone-700">No ensembles yet</p>
+                <p className="mt-2 text-xs leading-5 text-stone-400">
+                  Run Python code using @bag(...) to see executions here.
+                </p>
               </div>
             ) : null}
 
-            <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto pr-1">
-              {ensembles.map((ensemble) => {
-                const isSelected = ensemble.bag_id === selectedEnsemble?.bag_id
+            {!isLoading && ensembles.length > 0
+              ? ensembles.map((ensemble) => {
+                  const isSelected = ensemble.bag_id === selectedEnsemble?.bag_id
 
-                return (
-                  <button
-                    key={ensemble.bag_id}
-                    type="button"
-                    onClick={() => handleSelectEnsemble(ensemble.bag_id)}
-                    className={`rounded-xl border px-4 py-4 text-left transition focus:outline-none focus:ring-2 focus:ring-violet-400 ${
-                      isSelected
-                        ? 'border-violet-500/50 bg-violet-500/10'
-                        : 'border-slate-800 bg-slate-950/70 hover:border-slate-700 hover:bg-slate-950'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <p className="text-sm font-semibold text-white">{getFunctionLabel(ensemble.function_name)}</p>
-                        <p className="mt-1 font-mono text-[11px] text-slate-500">{ensemble.bag_id}</p>
-                      </div>
-                      <span
-                        className={`rounded-full px-2 py-1 text-[11px] font-medium ${
-                          ensemble.is_complete
-                            ? 'bg-emerald-500/10 text-emerald-200'
-                            : 'bg-amber-500/10 text-amber-200'
-                        }`}
-                      >
-                        {ensemble.is_complete ? 'Complete' : 'Running'}
-                      </span>
-                    </div>
-
-                    <div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-400">
-                      <div>
-                        <p className="uppercase tracking-[0.2em] text-slate-500">Results</p>
-                        <p className="mt-1 text-sm text-slate-200">
-                          {ensemble.results.length}/{ensemble.total_attempts}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="uppercase tracking-[0.2em] text-slate-500">Created</p>
-                        <p className="mt-1 text-sm text-slate-200">{formatDateTime(ensemble.created_at)}</p>
-                      </div>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-          </aside>
-
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-            {!selectedEnsemble ? (
-              <div className="flex h-full min-h-[320px] items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-950/50 p-8 text-center text-sm text-slate-400">
-                Select an ensemble to inspect its bagged results.
-              </div>
-            ) : (
-              <div className="flex h-full flex-col">
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-5">
-                  <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                    <div>
-                      <p className="text-sm uppercase tracking-[0.2em] text-violet-300">Selected Ensemble</p>
-                      <h2 className="mt-2 text-2xl font-semibold text-white">
-                        {getFunctionLabel(selectedEnsemble.function_name)}
-                      </h2>
-                      <p className="mt-2 font-mono text-xs text-slate-500">{selectedEnsemble.bag_id}</p>
-                    </div>
-
-                    <div className="grid gap-3 text-sm text-slate-300 sm:grid-cols-3">
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
-                        <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Created</p>
-                        <p className="mt-2 text-sm text-white">{formatDateTime(selectedEnsemble.created_at)}</p>
-                      </div>
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
-                        <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Primary Done</p>
-                        <p className="mt-2 text-sm text-white">
-                          {formatDateTime(selectedEnsemble.primary_completed_at)}
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
-                        <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Completed</p>
-                        <p className="mt-2 text-sm text-white">{formatDateTime(selectedEnsemble.completed_at)}</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4 grid gap-4 xl:grid-cols-2">
-                  {selectedEnsemble.results.map((result) => (
-                    <article
-                      key={`${selectedEnsemble.bag_id}-${result.index}`}
-                      className="rounded-xl border border-slate-800 bg-slate-950/80 p-5"
+                  return (
+                    <button
+                      key={ensemble.bag_id}
+                      type="button"
+                      tabIndex={0}
+                      aria-label={`Inspect ensemble ${getFunctionLabel(ensemble.function_name)}`}
+                      aria-pressed={isSelected}
+                      onClick={() => handleSelectEnsemble(ensemble.bag_id)}
+                      className={`w-full border-b border-stone-100 px-5 py-3.5 text-left transition focus:outline-none focus:ring-2 focus:ring-inset focus:ring-stone-300 ${
+                        isSelected ? 'bg-stone-900 text-white' : 'bg-white hover:bg-stone-50'
+                      }`}
                     >
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <p className="text-sm font-semibold text-white">{getResultLabel(result)}</p>
-                          <p className="mt-1 text-xs uppercase tracking-[0.2em] text-slate-500">
-                            {result.ok ? 'Success' : 'Error'}
-                          </p>
-                        </div>
-
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="truncate text-sm font-medium">
+                          {getFunctionLabel(ensemble.function_name)}
+                        </p>
                         <span
-                          className={`rounded-full px-2 py-1 text-[11px] font-medium ${
-                            result.ok ? 'bg-emerald-500/10 text-emerald-200' : 'bg-rose-500/10 text-rose-200'
+                          className={`shrink-0 text-[10px] font-medium uppercase tracking-wider ${
+                            isSelected
+                              ? ensemble.is_complete
+                                ? 'text-stone-400'
+                                : 'text-amber-300'
+                              : ensemble.is_complete
+                                ? 'text-stone-400'
+                                : 'text-amber-600'
                           }`}
                         >
-                          {formatDuration(result.duration_ms)}
+                          {ensemble.is_complete ? 'Complete' : 'Running'}
                         </span>
                       </div>
-
-                      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                        {result.ok ? (
-                          <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 text-slate-200">
-                            {result.value ?? 'No result value recorded.'}
-                          </pre>
-                        ) : (
-                          <div className="space-y-2 text-sm text-rose-100">
-                            <p className="font-medium">{result.exception_type ?? 'Error'}</p>
-                            <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 text-rose-100">
-                              {result.error ?? 'Unknown error'}
-                            </pre>
-                          </div>
-                        )}
+                      <div
+                        className={`mt-2 flex items-center justify-between text-[11px] ${
+                          isSelected ? 'text-stone-400' : 'text-stone-400'
+                        }`}
+                      >
+                        <span>{formatRelativeTime(ensemble.created_at)}</span>
+                        <span>
+                          {ensemble.results.length}/{ensemble.total_attempts} traces
+                        </span>
                       </div>
-                    </article>
-                  ))}
+                    </button>
+                  )
+                })
+              : null}
+          </div>
+        </aside>
+
+        <section className="flex flex-1 flex-col overflow-y-auto bg-white">
+          {!selectedEnsemble ? (
+            <div className="flex flex-1 items-center justify-center">
+              <div className="text-center">
+                <p className="text-sm font-medium text-stone-700">Select a run</p>
+                <p className="mt-1 text-xs text-stone-400">Choose an ensemble to inspect its traces.</p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="border-b border-stone-200 px-8 py-6">
+                <div className="flex items-start justify-between gap-6">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-2xl font-semibold tracking-tight text-stone-950">
+                      {getFunctionLabel(selectedEnsemble.function_name)}
+                    </h2>
+                    <p className="mt-2 truncate font-mono text-xs text-stone-400">
+                      {selectedEnsemble.function_name}
+                    </p>
+                    <p className="mt-0.5 truncate font-mono text-xs text-stone-300">
+                      {selectedEnsemble.bag_id}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 text-xs font-medium uppercase tracking-wider ${
+                      selectedEnsemble.is_complete ? 'text-stone-400' : 'text-amber-600'
+                    }`}
+                  >
+                    {selectedEnsemble.is_complete ? 'Complete' : 'Running'}
+                  </span>
+                </div>
+
+                <div className="mt-5 flex flex-wrap gap-x-8 gap-y-2 text-xs text-stone-500">
+                  <div>
+                    <span className="text-stone-400">Created</span>{' '}
+                    <span className="font-medium text-stone-700">{formatDateTime(selectedEnsemble.created_at)}</span>
+                  </div>
+                  <div>
+                    <span className="text-stone-400">Primary</span>{' '}
+                    <span className="font-medium text-stone-700">
+                      {formatDateTime(selectedEnsemble.primary_completed_at)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-stone-400">Completed</span>{' '}
+                    <span className="font-medium text-stone-700">
+                      {formatDateTime(selectedEnsemble.completed_at)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-stone-400">Traces</span>{' '}
+                    <span className="font-medium text-stone-700">
+                      {selectedEnsemble.results.length}/{selectedEnsemble.total_attempts}
+                    </span>
+                  </div>
                 </div>
               </div>
-            )}
-          </section>
+
+              <div className="flex-1 px-8 py-6">
+                {selectedEnsemble.results.length === 0 ? (
+                  <div className="flex flex-1 items-center justify-center py-16 text-center">
+                    <div>
+                      <p className="text-sm font-medium text-stone-700">No trace payloads yet</p>
+                      <p className="mt-1 text-xs text-stone-400">
+                        Results will appear here once the bag starts resolving.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    {selectedEnsemble.results.map((result, resultIndex) => (
+                      <div key={`${selectedEnsemble.bag_id}-${result.index}`}>
+                        {resultIndex > 0 ? <hr className="my-5 border-stone-150" /> : null}
+
+                        <div className="flex items-baseline justify-between gap-4">
+                          <div className="flex items-baseline gap-3">
+                            <h3 className="text-sm font-semibold text-stone-950">{getResultLabel(result)}</h3>
+                            <span
+                              className={`text-[11px] font-medium uppercase tracking-wider ${
+                                result.ok ? 'text-emerald-600' : 'text-rose-600'
+                              }`}
+                            >
+                              {result.ok ? 'Success' : 'Error'}
+                            </span>
+                          </div>
+                          <span className="text-xs text-stone-400">{formatDuration(result.duration_ms)}</span>
+                        </div>
+
+                        <div className="mt-3 overflow-hidden rounded-lg border border-stone-200 bg-stone-50">
+                          {result.ok ? (
+                            <pre className="overflow-x-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-6 text-stone-700">
+                              {result.value ?? 'No result value recorded.'}
+                            </pre>
+                          ) : (
+                            <div className="p-4">
+                              <p className="text-xs font-medium text-rose-700">
+                                {result.exception_type ?? 'Error'}
+                              </p>
+                              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 text-rose-600">
+                                {result.error ?? 'Unknown error'}
+                              </pre>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </section>
       </div>
     </main>

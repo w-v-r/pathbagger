@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 
+import DurationChart from './DurationChart'
+import ResponseDiversity from './ResponseDiversity'
+
 type BagResult = {
   index: number
   is_primary: boolean
@@ -147,6 +150,16 @@ const App = () => {
     return ensembles.find((ensemble) => ensemble.bag_id === selectedBagId) ?? ensembles[0] ?? null
   }, [ensembles, selectedBagId])
 
+  const selectedEnsembleResults = useMemo(
+    () => selectedEnsemble?.results ?? [],
+    [selectedEnsemble],
+  )
+
+  const successfulAnalysisResults = useMemo(
+    () => selectedEnsembleResults.filter((result) => result.ok),
+    [selectedEnsembleResults],
+  )
+
   const handleSelectEnsemble = (bagId: string) => {
     setSelectedBagId(bagId)
   }
@@ -271,13 +284,13 @@ const App = () => {
             </div>
           ) : (
             <>
-              <div className="border-b border-stone-200 px-8 py-6">
-                <div className="flex items-start justify-between gap-6">
+              <div className="border-b border-stone-200 px-5 py-4 sm:px-6">
+                <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <h2 className="truncate text-2xl font-semibold tracking-tight text-stone-950">
                       {getFunctionLabel(selectedEnsemble.function_name)}
                     </h2>
-                    <p className="mt-2 truncate font-mono text-xs text-stone-400">
+                    <p className="mt-1 truncate font-mono text-xs text-stone-400">
                       {selectedEnsemble.function_name}
                     </p>
                     <p className="mt-0.5 truncate font-mono text-xs text-stone-300">
@@ -293,34 +306,49 @@ const App = () => {
                   </span>
                 </div>
 
-                <div className="mt-5 flex flex-wrap gap-x-8 gap-y-2 text-xs text-stone-500">
-                  <div>
-                    <span className="text-stone-400">Created</span>{' '}
-                    <span className="font-medium text-stone-700">{formatDateTime(selectedEnsemble.created_at)}</span>
-                  </div>
-                  <div>
-                    <span className="text-stone-400">Primary</span>{' '}
-                    <span className="font-medium text-stone-700">
-                      {formatDateTime(selectedEnsemble.primary_completed_at)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-stone-400">Completed</span>{' '}
-                    <span className="font-medium text-stone-700">
-                      {formatDateTime(selectedEnsemble.completed_at)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-stone-400">Traces</span>{' '}
-                    <span className="font-medium text-stone-700">
-                      {selectedEnsemble.results.length}/{selectedEnsemble.total_attempts}
-                    </span>
-                  </div>
+                <div className="mt-3 overflow-x-auto">
+                  <table
+                    className="w-full min-w-[28rem] border-collapse text-left text-xs"
+                    aria-label="Ensemble timing and trace counts"
+                  >
+                    <thead>
+                      <tr className="border-b border-stone-200 bg-stone-50/80">
+                        <th scope="col" className="px-2 py-1.5 font-medium text-stone-500">
+                          Created
+                        </th>
+                        <th scope="col" className="px-2 py-1.5 font-medium text-stone-500">
+                          Primary
+                        </th>
+                        <th scope="col" className="px-2 py-1.5 font-medium text-stone-500">
+                          Completed
+                        </th>
+                        <th scope="col" className="px-2 py-1.5 font-medium text-stone-500">
+                          Traces
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-b border-stone-200">
+                        <td className="px-2 py-1.5 font-mono font-medium text-stone-800 tabular-nums">
+                          {formatDateTime(selectedEnsemble.created_at)}
+                        </td>
+                        <td className="px-2 py-1.5 font-mono font-medium text-stone-800 tabular-nums">
+                          {formatDateTime(selectedEnsemble.primary_completed_at)}
+                        </td>
+                        <td className="px-2 py-1.5 font-mono font-medium text-stone-800 tabular-nums">
+                          {formatDateTime(selectedEnsemble.completed_at)}
+                        </td>
+                        <td className="px-2 py-1.5 font-mono font-medium text-stone-800 tabular-nums">
+                          {selectedEnsemble.results.length}/{selectedEnsemble.total_attempts}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
-              <div className="flex-1 px-8 py-6">
-                {selectedEnsemble.results.length === 0 ? (
+              <div className="flex-1 px-5 py-3 sm:px-6 sm:py-4">
+                {selectedEnsembleResults.length === 0 ? (
                   <div className="flex flex-1 items-center justify-center py-16 text-center">
                     <div>
                       <p className="text-sm font-medium text-stone-700">No trace payloads yet</p>
@@ -330,43 +358,101 @@ const App = () => {
                     </div>
                   </div>
                 ) : (
-                  <div>
-                    {selectedEnsemble.results.map((result, resultIndex) => (
-                      <div key={`${selectedEnsemble.bag_id}-${result.index}`}>
-                        {resultIndex > 0 ? <hr className="my-5 border-stone-150" /> : null}
-
-                        <div className="flex items-baseline justify-between gap-4">
-                          <div className="flex items-baseline gap-3">
-                            <h3 className="text-sm font-semibold text-stone-950">{getResultLabel(result)}</h3>
-                            <span
-                              className={`text-[11px] font-medium uppercase tracking-wider ${
-                                result.ok ? 'text-emerald-600' : 'text-rose-600'
-                              }`}
+                  <div className="space-y-6">
+                    <div className="overflow-x-auto">
+                      <table
+                        className="w-full min-w-[min(100%,42rem)] border-collapse text-left"
+                        aria-label="Trace results for this ensemble"
+                      >
+                        <colgroup>
+                          <col className="w-[7rem]" />
+                          <col className="w-[4.5rem]" />
+                          <col className="w-[5.5rem]" />
+                          <col />
+                        </colgroup>
+                        <thead>
+                          <tr className="border-b border-stone-200 bg-stone-50/80">
+                            <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
+                              Trace
+                            </th>
+                            <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
+                              Status
+                            </th>
+                            <th
+                              scope="col"
+                              className="px-2 py-1.5 text-right text-xs font-medium text-stone-500 tabular-nums"
                             >
-                              {result.ok ? 'Success' : 'Error'}
-                            </span>
-                          </div>
-                          <span className="text-xs text-stone-400">{formatDuration(result.duration_ms)}</span>
-                        </div>
+                              Duration
+                            </th>
+                            <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
+                              Response
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedEnsembleResults.map((result) => (
+                            <tr
+                              key={`${selectedEnsemble.bag_id}-${result.index}`}
+                              className="border-b border-stone-200 align-top odd:bg-white even:bg-stone-50/60"
+                            >
+                              <td className="px-2 py-1.5 text-sm font-semibold text-stone-950">
+                                {getResultLabel(result)}
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <span
+                                  className={`text-[11px] font-medium uppercase tracking-wider ${
+                                    result.ok ? 'text-emerald-600' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {result.ok ? 'Success' : 'Error'}
+                                </span>
+                              </td>
+                              <td className="px-2 py-1.5 text-right text-xs text-stone-500 tabular-nums">
+                                {formatDuration(result.duration_ms)}
+                              </td>
+                              <td className="min-w-0 px-2 py-1.5">
+                                {result.ok ? (
+                                  <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-5 text-stone-700">
+                                    {result.value ?? 'No result value recorded.'}
+                                  </pre>
+                                ) : (
+                                  <div>
+                                    <p className="text-xs font-medium leading-5 text-rose-700">
+                                      {result.exception_type ?? 'Error'}
+                                    </p>
+                                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-5 text-rose-600">
+                                      {result.error ?? 'Unknown error'}
+                                    </pre>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
 
-                        <div className="mt-3 overflow-hidden rounded-lg border border-stone-200 bg-stone-50">
-                          {result.ok ? (
-                            <pre className="overflow-x-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-6 text-stone-700">
-                              {result.value ?? 'No result value recorded.'}
-                            </pre>
-                          ) : (
-                            <div className="p-4">
-                              <p className="text-xs font-medium text-rose-700">
-                                {result.exception_type ?? 'Error'}
-                              </p>
-                              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 text-rose-600">
-                                {result.error ?? 'Unknown error'}
-                              </pre>
-                            </div>
-                          )}
+                    <section
+                      aria-label="Analysis"
+                      className="border-t border-stone-200 pt-6"
+                    >
+                      <div className="mb-4 flex items-center justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-semibold text-stone-950">Analysis</h3>
+                          <p className="mt-1 text-xs text-stone-500">
+                            Duration includes all traces. Response analysis includes successful traces only.
+                          </p>
                         </div>
+                        <span className="text-xs text-stone-400">
+                          {selectedEnsembleResults.length} total / {successfulAnalysisResults.length} successful
+                        </span>
                       </div>
-                    ))}
+
+                      <div className="grid gap-6 xl:grid-cols-2">
+                        <DurationChart results={selectedEnsembleResults} lengthResults={successfulAnalysisResults} />
+                        <ResponseDiversity results={successfulAnalysisResults} />
+                      </div>
+                    </section>
                   </div>
                 )}
               </div>

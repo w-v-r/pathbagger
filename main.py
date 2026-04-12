@@ -29,7 +29,7 @@ def get_openai_client() -> AsyncOpenAI:
     return AsyncOpenAI(api_key=require_env_var("OPENAI_API_KEY"))
 
 
-@bag(n=5)
+@bag(n=25)
 async def get_anthropic_response(prompt: str) -> str:
     client = get_anthropic_client()
 
@@ -47,7 +47,7 @@ async def get_anthropic_response(prompt: str) -> str:
     return "\n".join(text_blocks)
 
 
-@bag(n=5)
+@bag(n=25)
 async def get_openai_response(prompt: str) -> str:
     client = get_openai_client()
 

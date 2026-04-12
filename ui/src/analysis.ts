@@ -23,7 +23,7 @@ export type DurationStats = {
   stdDev: number
 }
 
-export type LengthStat = {
+export type WordCountStat = {
   label: string
   wordCount: number
   charCount: number
@@ -128,7 +128,7 @@ export const computeDurationStats = (results: BagResult[]): DurationStats => {
   }
 }
 
-export const computeLengthStats = (results: BagResult[]): LengthStat[] =>
+export const computeWordCountStats = (results: BagResult[]): WordCountStat[] =>
   results.map((result) => {
     const text = result.value ?? ''
 
@@ -234,4 +234,80 @@ export const computeHistogramBins = (
   })
 
   return bins
+}
+
+const SQRT_2PI = Math.sqrt(2 * Math.PI)
+
+const standardNormalPdf = (z: number) => Math.exp(-0.5 * z * z) / SQRT_2PI
+
+export type BinFitSeries = {
+  kdeExpectedCount: number
+  normalExpectedCount: number
+}
+
+/**
+ * Gaussian KDE (Silverman bandwidth) and a normal PDF fit, both scaled to
+ * expected counts per bin so they align with the histogram bar scale.
+ */
+export const computeDurationBinFits = (
+  durationsMs: number[],
+  bins: HistogramBin[],
+): BinFitSeries[] => {
+  if (bins.length === 0 || durationsMs.length === 0) {
+    return []
+  }
+
+  const n = durationsMs.length
+  const sorted = [...durationsMs].sort((left, right) => left - right)
+  const mean = sorted.reduce((sum, value) => sum + value, 0) / n
+  const variance =
+    sorted.reduce((sum, value) => sum + (value - mean) ** 2, 0) / n
+  const sigma = Math.sqrt(variance)
+
+  let bandwidth = 1.06 * sigma * Math.pow(n, -0.2)
+  if (!Number.isFinite(bandwidth) || bandwidth <= 0) {
+    const span = Math.max(sorted[sorted.length - 1] - sorted[0], 1e-6)
+    bandwidth = 0.9 * span * Math.pow(n, -0.2)
+  }
+  if (!Number.isFinite(bandwidth) || bandwidth <= 0) {
+    bandwidth = Math.max(spanFallback(sorted), 1)
+  }
+
+  const normalPdfAt = (x: number) => {
+    if (sigma <= 1e-12) {
+      return 0
+    }
+
+    const z = (x - mean) / sigma
+
+    return Math.exp(-0.5 * z * z) / (sigma * SQRT_2PI)
+  }
+
+  return bins.map((bin) => {
+    const binWidth = Math.max(bin.rangeEnd - bin.rangeStart, 1e-12)
+    const center = (bin.rangeStart + bin.rangeEnd) / 2
+
+    let kdeKernelSum = 0
+    for (const sample of durationsMs) {
+      const u = (center - sample) / bandwidth
+      kdeKernelSum += standardNormalPdf(u)
+    }
+
+    const kdeDensity = kdeKernelSum / (n * bandwidth)
+    const kdeExpectedCount = n * kdeDensity * binWidth
+    const normalExpectedCount = n * normalPdfAt(center) * binWidth
+
+    return {
+      kdeExpectedCount,
+      normalExpectedCount,
+    }
+  })
+}
+
+const spanFallback = (sorted: number[]) => {
+  if (sorted.length === 0) {
+    return 1
+  }
+
+  return Math.max(sorted[sorted.length - 1] - sorted[0], 1e-6)
 }

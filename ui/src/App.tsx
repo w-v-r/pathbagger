@@ -449,7 +449,10 @@ const App = () => {
                       </div>
 
                       <div className="grid gap-6 xl:grid-cols-2">
-                        <DurationChart results={selectedEnsembleResults} lengthResults={successfulAnalysisResults} />
+                        <DurationChart
+                          results={selectedEnsembleResults}
+                          wordCountResults={successfulAnalysisResults}
+                        />
                         <ResponseDiversity results={successfulAnalysisResults} />
                       </div>
                     </section>

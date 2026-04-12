@@ -151,10 +151,9 @@ const MIN_BINS = 3
 const NICE_MULTIPLIERS = [1, 2, 2.5, 5, 10]
 
 const getTargetBinCount = (dataLength: number) => {
-  if (dataLength <= 5) return MIN_BINS
-  if (dataLength <= 15) return 5
+  if (dataLength <= 3) return MIN_BINS
 
-  return Math.min(10, Math.ceil(Math.sqrt(dataLength)))
+  return Math.max(MIN_BINS, Math.ceil(4 * Math.cbrt(dataLength)))
 }
 
 const getNiceStep = (rawStep: number) => {

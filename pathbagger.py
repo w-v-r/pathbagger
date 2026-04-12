@@ -220,8 +220,7 @@ def _track_background_task(task: asyncio.Task[_BagExecutionResult[Any]]) -> None
 
         try:
             done_task.result()
-        except Exception:
-            # Shadow failures are captured in the trace and should never escape.
+        except BaseException:
             pass
 
     task.add_done_callback(handle_done)
@@ -349,7 +348,7 @@ def bag(n: int) -> Callable[[Callable[P, Awaitable[T]]], Callable[P, Awaitable[T
                 ) -> None:
                     try:
                         result = done_task.result()
-                    except Exception:
+                    except BaseException:
                         return
 
                     _record_result(current_ensemble, result)

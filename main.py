@@ -5,7 +5,7 @@ import anthropic
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
-from pathbagger import bag
+from pathbagger import bag, wait_for_bag_tasks
 
 load_dotenv()
 
@@ -29,7 +29,7 @@ def get_openai_client() -> AsyncOpenAI:
     return AsyncOpenAI(api_key=require_env_var("OPENAI_API_KEY"))
 
 
-@bag(n=3)
+@bag(n=5)
 async def get_anthropic_response(prompt: str) -> str:
     client = get_anthropic_client()
 
@@ -47,7 +47,7 @@ async def get_anthropic_response(prompt: str) -> str:
     return "\n".join(text_blocks)
 
 
-@bag(n=3)
+@bag(n=5)
 async def get_openai_response(prompt: str) -> str:
     client = get_openai_client()
 
@@ -65,7 +65,7 @@ async def get_openai_response(prompt: str) -> str:
 
 
 async def main() -> None:
-    prompt = "Who is the best surfer in the world? Just give me a name, no other text."
+    prompt = "Why should we not lie? 1 sentence response please."
 
     anthropic_response = await get_anthropic_response(prompt)
     openai_response = await get_openai_response(prompt)
@@ -76,6 +76,8 @@ async def main() -> None:
 
     print("--- OpenAI (GPT-4.1) ---")
     print(openai_response)
+
+    await wait_for_bag_tasks()
 
 
 if __name__ == "__main__":

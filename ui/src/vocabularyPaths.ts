@@ -55,10 +55,39 @@ export type GlobalWordNode = {
   averageStepIndex: number
 }
 
+export type VocabularyOrderingStat = {
+  word: string
+  earliestStepIndex: number
+  globalCount: number
+  traceCount: number
+}
+
+export type FullVocabularyCell = {
+  stepIndex: number
+  word: string
+  nodeKey: string
+  traceIds: string[]
+  count: number
+  isVisited: boolean
+}
+
+export type FullVocabularyColumn = {
+  stepIndex: number
+  cells: FullVocabularyCell[]
+}
+
+export type FullVocabularyMatrix = {
+  vocabularyOrder: string[]
+  wordOrderingStats: VocabularyOrderingStat[]
+  columns: FullVocabularyColumn[]
+  maxStepCount: number
+}
+
 export type VocabularyPathData = {
   traces: VocabularyTracePath[]
   stepGraph: StepVocabularyGraph
   globalWords: GlobalWordNode[]
+  fullVocabularyMatrix: FullVocabularyMatrix
   uniqueWordCount: number
 }
 
@@ -93,6 +122,7 @@ export const buildVocabularyPathData = (results: BagResult[]): VocabularyPathDat
       stepIndexes: Set<number>
       countsByStepIndex: Map<number, number>
       totalStepIndex: number
+      earliestStepIndex: number
     }
   >()
 
@@ -142,6 +172,7 @@ export const buildVocabularyPathData = (results: BagResult[]): VocabularyPathDat
         existingGlobalWord.traceIds.add(traceId)
         existingGlobalWord.stepIndexes.add(stepIndex)
         existingGlobalWord.totalStepIndex += stepIndex
+        existingGlobalWord.earliestStepIndex = Math.min(existingGlobalWord.earliestStepIndex, stepIndex)
         existingGlobalWord.countsByStepIndex.set(
           stepIndex,
           (existingGlobalWord.countsByStepIndex.get(stepIndex) ?? 0) + 1,
@@ -154,6 +185,7 @@ export const buildVocabularyPathData = (results: BagResult[]): VocabularyPathDat
           stepIndexes: new Set([stepIndex]),
           countsByStepIndex: new Map([[stepIndex, 1]]),
           totalStepIndex: stepIndex,
+          earliestStepIndex: stepIndex,
         })
       }
 
@@ -233,6 +265,27 @@ export const buildVocabularyPathData = (results: BagResult[]): VocabularyPathDat
       return leftWord.word.localeCompare(rightWord.word)
     })
 
+  const wordOrderingStats = [...globalWordsByWord.values()]
+    .map((globalWord) => ({
+      word: globalWord.word,
+      earliestStepIndex: globalWord.earliestStepIndex,
+      globalCount: globalWord.count,
+      traceCount: globalWord.traceIds.size,
+    }))
+    .sort((leftWord, rightWord) => {
+      if (leftWord.earliestStepIndex !== rightWord.earliestStepIndex) {
+        return leftWord.earliestStepIndex - rightWord.earliestStepIndex
+      }
+
+      if (rightWord.globalCount !== leftWord.globalCount) {
+        return rightWord.globalCount - leftWord.globalCount
+      }
+
+      return leftWord.word.localeCompare(rightWord.word)
+    })
+
+  const vocabularyOrder = wordOrderingStats.map((wordStat) => wordStat.word)
+
   traces.sort((leftTrace, rightTrace) => {
     if (leftTrace.isPrimary !== rightTrace.isPrimary) {
       return leftTrace.isPrimary ? -1 : 1
@@ -240,6 +293,29 @@ export const buildVocabularyPathData = (results: BagResult[]): VocabularyPathDat
 
     return leftTrace.index - rightTrace.index
   })
+
+  const maxStepCount = Math.max(0, ...traces.map((trace) => trace.words.length))
+  const fullVocabularyMatrix: FullVocabularyMatrix = {
+    vocabularyOrder,
+    wordOrderingStats,
+    columns: Array.from({ length: maxStepCount }, (_, stepIndex) => ({
+      stepIndex,
+      cells: vocabularyOrder.map((word) => {
+        const nodeKey = getStepNodeKey(stepIndex, word)
+        const node = nodesByKey.get(nodeKey)
+
+        return {
+          stepIndex,
+          word,
+          nodeKey,
+          traceIds: node ? [...node.traceIds].sort() : [],
+          count: node?.count ?? 0,
+          isVisited: Boolean(node),
+        }
+      }),
+    })),
+    maxStepCount,
+  }
 
   return {
     traces,
@@ -257,9 +333,10 @@ export const buildVocabularyPathData = (results: BagResult[]): VocabularyPathDat
 
         return leftEdge.edgeKey.localeCompare(rightEdge.edgeKey)
       }),
-      maxStepCount: Math.max(0, ...traces.map((trace) => trace.words.length)),
+      maxStepCount,
     },
     globalWords,
+    fullVocabularyMatrix,
     uniqueWordCount: globalWords.length,
   }
 }

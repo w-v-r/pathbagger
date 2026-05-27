@@ -29,6 +29,7 @@ type BagEnsemble = {
 const API_BASE_URL =
   import.meta.env.VITE_PATHBAGGER_API_URL?.replace(/\/$/, '') ?? 'http://127.0.0.1:8787'
 const POLL_INTERVAL_MS = 1500
+const DEFAULT_VISIBLE_TRACE_COUNT = 5
 
 const formatDateTime = (value: number | null) => {
   if (!value) {
@@ -82,6 +83,7 @@ const getResultLabel = (result: BagResult) => {
 const App = () => {
   const [ensembles, setEnsembles] = useState<BagEnsemble[]>([])
   const [selectedBagId, setSelectedBagId] = useState<string | null>(null)
+  const [isTraceTableExpanded, setIsTraceTableExpanded] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isServerReachable, setIsServerReachable] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -156,13 +158,32 @@ const App = () => {
     [selectedEnsemble],
   )
 
+  useEffect(() => {
+    setIsTraceTableExpanded(false)
+  }, [selectedEnsemble?.bag_id])
+
   const successfulAnalysisResults = useMemo(
     () => selectedEnsembleResults.filter((result) => result.ok),
     [selectedEnsembleResults],
   )
 
+  const visibleTraceResults = useMemo(() => {
+    if (isTraceTableExpanded) {
+      return selectedEnsembleResults
+    }
+
+    return selectedEnsembleResults.slice(0, DEFAULT_VISIBLE_TRACE_COUNT)
+  }, [isTraceTableExpanded, selectedEnsembleResults])
+
+  const hiddenTraceCount = Math.max(selectedEnsembleResults.length - visibleTraceResults.length, 0)
+  const hasHiddenTraceResults = hiddenTraceCount > 0
+
   const handleSelectEnsemble = (bagId: string) => {
     setSelectedBagId(bagId)
+  }
+
+  const handleToggleTraceTable = () => {
+    setIsTraceTableExpanded((currentValue) => !currentValue)
   }
 
   return (
@@ -360,78 +381,116 @@ const App = () => {
                   </div>
                 ) : (
                   <div className="space-y-6">
-                    <div className="overflow-x-auto">
-                      <table
-                        className="w-full min-w-[min(100%,42rem)] border-collapse text-left"
-                        aria-label="Trace results for this ensemble"
-                      >
-                        <colgroup>
-                          <col className="w-[7rem]" />
-                          <col className="w-[4.5rem]" />
-                          <col className="w-[5.5rem]" />
-                          <col />
-                        </colgroup>
-                        <thead>
-                          <tr className="border-b border-stone-200 bg-stone-50/80">
-                            <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
-                              Trace
-                            </th>
-                            <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
-                              Status
-                            </th>
-                            <th
-                              scope="col"
-                              className="px-2 py-1.5 text-right text-xs font-medium text-stone-500 tabular-nums"
-                            >
-                              Duration
-                            </th>
-                            <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
-                              Response
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {selectedEnsembleResults.map((result) => (
-                            <tr
-                              key={`${selectedEnsemble.bag_id}-${result.index}`}
-                              className="border-b border-stone-200 align-top odd:bg-white even:bg-stone-50/60"
-                            >
-                              <td className="px-2 py-1.5 text-sm font-semibold text-stone-950">
-                                {getResultLabel(result)}
-                              </td>
-                              <td className="px-2 py-1.5">
-                                <span
-                                  className={`text-[11px] font-medium uppercase tracking-wider ${
-                                    result.ok ? 'text-emerald-600' : 'text-rose-600'
-                                  }`}
-                                >
-                                  {result.ok ? 'Success' : 'Error'}
-                                </span>
-                              </td>
-                              <td className="px-2 py-1.5 text-right text-xs text-stone-500 tabular-nums">
-                                {formatDuration(result.duration_ms)}
-                              </td>
-                              <td className="min-w-0 px-2 py-1.5">
-                                {result.ok ? (
-                                  <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-5 text-stone-700">
-                                    {result.value ?? 'No result value recorded.'}
-                                  </pre>
-                                ) : (
-                                  <div>
-                                    <p className="text-xs font-medium leading-5 text-rose-700">
-                                      {result.exception_type ?? 'Error'}
-                                    </p>
-                                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-5 text-rose-600">
-                                      {result.error ?? 'Unknown error'}
-                                    </pre>
-                                  </div>
-                                )}
-                              </td>
+                    <section aria-label="Trace results">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-semibold text-stone-950">Traces</h3>
+                          <p className="mt-1 text-xs text-stone-500">
+                            Showing {visibleTraceResults.length} of {selectedEnsembleResults.length} traces.
+                          </p>
+                        </div>
+
+                        {selectedEnsembleResults.length > DEFAULT_VISIBLE_TRACE_COUNT ? (
+                          <button
+                            type="button"
+                            tabIndex={0}
+                            aria-controls="trace-results-table"
+                            aria-expanded={isTraceTableExpanded}
+                            aria-label={
+                              isTraceTableExpanded
+                                ? 'Show fewer traces'
+                                : `Show all ${selectedEnsembleResults.length} traces`
+                            }
+                            onClick={handleToggleTraceTable}
+                            className="inline-flex items-center rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:border-stone-400 hover:text-stone-950 focus:outline-none focus:ring-2 focus:ring-stone-300"
+                          >
+                            {isTraceTableExpanded
+                              ? `Show first ${DEFAULT_VISIBLE_TRACE_COUNT}`
+                              : `Show all ${selectedEnsembleResults.length}`}
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <div id="trace-results-table" className="overflow-x-auto">
+                        <table
+                          className="w-full min-w-[min(100%,42rem)] border-collapse text-left"
+                          aria-label="Trace results for this ensemble"
+                        >
+                          <colgroup>
+                            <col className="w-[7rem]" />
+                            <col className="w-[4.5rem]" />
+                            <col className="w-[5.5rem]" />
+                            <col />
+                          </colgroup>
+                          <thead>
+                            <tr className="border-b border-stone-200 bg-stone-50/80">
+                              <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
+                                Trace
+                              </th>
+                              <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
+                                Status
+                              </th>
+                              <th
+                                scope="col"
+                                className="px-2 py-1.5 text-right text-xs font-medium text-stone-500 tabular-nums"
+                              >
+                                Duration
+                              </th>
+                              <th scope="col" className="px-2 py-1.5 text-xs font-medium text-stone-500">
+                                Response
+                              </th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            {visibleTraceResults.map((result) => (
+                              <tr
+                                key={`${selectedEnsemble.bag_id}-${result.index}`}
+                                className="border-b border-stone-200 align-top odd:bg-white even:bg-stone-50/60"
+                              >
+                                <td className="px-2 py-1.5 text-sm font-semibold text-stone-950">
+                                  {getResultLabel(result)}
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <span
+                                    className={`text-[11px] font-medium uppercase tracking-wider ${
+                                      result.ok ? 'text-emerald-600' : 'text-rose-600'
+                                    }`}
+                                  >
+                                    {result.ok ? 'Success' : 'Error'}
+                                  </span>
+                                </td>
+                                <td className="px-2 py-1.5 text-right text-xs text-stone-500 tabular-nums">
+                                  {formatDuration(result.duration_ms)}
+                                </td>
+                                <td className="min-w-0 px-2 py-1.5">
+                                  {result.ok ? (
+                                    <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-5 text-stone-700">
+                                      {result.value ?? 'No result value recorded.'}
+                                    </pre>
+                                  ) : (
+                                    <div>
+                                      <p className="text-xs font-medium leading-5 text-rose-700">
+                                        {result.exception_type ?? 'Error'}
+                                      </p>
+                                      <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-5 text-rose-600">
+                                        {result.error ?? 'Unknown error'}
+                                      </pre>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {hasHiddenTraceResults ? (
+                        <p className="mt-3 text-xs text-stone-400">
+                          {hiddenTraceCount} more trace{hiddenTraceCount === 1 ? '' : 's'} hidden to keep the
+                          inspector compact.
+                        </p>
+                      ) : null}
+                    </section>
 
                     <section
                       aria-label="Analysis"

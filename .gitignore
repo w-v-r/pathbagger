@@ -6,3 +6,9 @@ __pycache__/
 ui/node_modules/
 ui/dist/
 *.egg-info/
+.understand-anything/
+
+# generated test results
+ui/test-results/
+
+.ipynb_checkpoints/

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { type BagResult } from './analysis'
 import {
   buildVocabularyPathData,
+  type FullVocabularyMatrix,
   getStepNodeKey,
   type GlobalWordNode,
   type StepVocabularyNode,
@@ -13,7 +14,7 @@ type VocabularyPathComparisonProps = {
   results: BagResult[]
 }
 
-type ComparisonTab = 'stepExact' | 'stepGlobal' | 'globalProjection'
+type ComparisonTab = 'stepExact' | 'stepGlobal' | 'globalProjection' | 'fullVector'
 
 type PositionedNode = {
   x: number
@@ -52,6 +53,18 @@ type GlobalProjectionProps = {
   onSelectWord: (word: string) => void
 }
 
+type FullVocabularyVectorGraphProps = {
+  traces: VocabularyTracePath[]
+  matrix: FullVocabularyMatrix
+  activeSelection: boolean
+  selectedNodeKey: string | null
+  selectedTraceId: string | null
+  highlightedTraceIds: Set<string>
+  highlightedNodeKeys: Set<string>
+  onSelectTrace: (traceId: string) => void
+  onSelectNode: (node: StepVocabularyNode) => void
+}
+
 type SelectionPanelProps = {
   activeTab: ComparisonTab
   traces: VocabularyTracePath[]
@@ -85,6 +98,11 @@ const tabs: TabDefinition[] = [
     label: 'Global Vocabulary Projection',
     description: 'Merge the same normalized word across positions to inspect cross-step reuse.',
   },
+  {
+    id: 'fullVector',
+    label: 'Full Vocabulary Vector',
+    description: 'Repeat the full vocabulary in every step column to inspect exact row-stable paths.',
+  },
 ]
 
 const STEP_COLUMN_WIDTH = 160
@@ -102,6 +120,28 @@ const GLOBAL_PADDING_TOP = 52
 const GLOBAL_PADDING_BOTTOM = 40
 const DENSE_PROJECTION_TRACE_LIMIT = 80
 const DENSE_PROJECTION_WORD_LIMIT = 160
+const FULL_VECTOR_COLUMN_WIDTH = 82
+const FULL_VECTOR_CELL_WIDTH = 58
+const FULL_VECTOR_ROW_HEIGHT = 18
+const FULL_VECTOR_ROW_GAP = 4
+const FULL_VECTOR_LABEL_WIDTH = 176
+const FULL_VECTOR_PADDING_LEFT = 18
+const FULL_VECTOR_PADDING_RIGHT = 24
+const FULL_VECTOR_PADDING_TOP = 58
+const FULL_VECTOR_PADDING_BOTTOM = 24
+const FULL_VECTOR_LABEL_WARNING_WORD_LIMIT = 90
+
+const getFullVectorLabelInterval = (rowCount: number) => {
+  if (rowCount > 160) {
+    return 4
+  }
+
+  if (rowCount > 90) {
+    return 2
+  }
+
+  return 1
+}
 
 const compareTraceOrder = (leftTrace: VocabularyTracePath, rightTrace: VocabularyTracePath) => {
   if (leftTrace.isPrimary !== rightTrace.isPrimary) {
@@ -157,7 +197,7 @@ const VocabularyPathComparison = ({ results }: VocabularyPathComparisonProps) =>
       return new Set([selectedTraceId])
     }
 
-    if (activeTab === 'stepExact' && selectedStepNode) {
+    if ((activeTab === 'stepExact' || activeTab === 'fullVector') && selectedStepNode) {
       return new Set(selectedStepNode.traceIds)
     }
 
@@ -368,6 +408,20 @@ const VocabularyPathComparison = ({ results }: VocabularyPathComparisonProps) =>
                 onSelectWord={handleSelectGlobalWord}
               />
             )
+          ) : null}
+
+          {activeTab === 'fullVector' ? (
+            <FullVocabularyVectorGraph
+              traces={data.traces}
+              matrix={data.fullVocabularyMatrix}
+              activeSelection={hasActiveSelection}
+              selectedNodeKey={selectedNodeKey}
+              selectedTraceId={selectedTraceId}
+              highlightedTraceIds={highlightedTraceIds}
+              highlightedNodeKeys={highlightedNodeKeys}
+              onSelectTrace={handleSelectTrace}
+              onSelectNode={handleSelectStepNode}
+            />
           ) : null}
         </div>
 
@@ -845,6 +899,314 @@ const GlobalProjectionGraph = ({
   )
 }
 
+const FullVocabularyVectorGraph = ({
+  traces,
+  matrix,
+  activeSelection,
+  selectedNodeKey,
+  selectedTraceId,
+  highlightedTraceIds,
+  highlightedNodeKeys,
+  onSelectTrace,
+  onSelectNode,
+}: FullVocabularyVectorGraphProps) => {
+  const layout = useMemo(() => {
+    const rowCount = matrix.vocabularyOrder.length
+    const columnCount = Math.max(matrix.maxStepCount, 1)
+    const graphWidth =
+      FULL_VECTOR_PADDING_LEFT +
+      FULL_VECTOR_LABEL_WIDTH +
+      columnCount * FULL_VECTOR_COLUMN_WIDTH +
+      FULL_VECTOR_PADDING_RIGHT
+    const graphHeight =
+      FULL_VECTOR_PADDING_TOP +
+      rowCount * FULL_VECTOR_ROW_HEIGHT +
+      Math.max(0, rowCount - 1) * FULL_VECTOR_ROW_GAP +
+      FULL_VECTOR_PADDING_BOTTOM
+    const positions = new Map<string, PositionedNode>()
+
+    matrix.columns.forEach((column, columnIndex) => {
+      column.cells.forEach((cell, rowIndex) => {
+        positions.set(cell.nodeKey, {
+          x:
+            FULL_VECTOR_PADDING_LEFT +
+            FULL_VECTOR_LABEL_WIDTH +
+            columnIndex * FULL_VECTOR_COLUMN_WIDTH +
+            (FULL_VECTOR_COLUMN_WIDTH - FULL_VECTOR_CELL_WIDTH) / 2,
+          y: FULL_VECTOR_PADDING_TOP + rowIndex * (FULL_VECTOR_ROW_HEIGHT + FULL_VECTOR_ROW_GAP),
+          width: FULL_VECTOR_CELL_WIDTH,
+          height: FULL_VECTOR_ROW_HEIGHT,
+        })
+      })
+    })
+
+    return {
+      graphWidth,
+      graphHeight,
+      positions,
+      labelInterval: getFullVectorLabelInterval(rowCount),
+    }
+  }, [matrix])
+
+  const sortedTraces = useMemo(
+    () =>
+      [...traces].sort((leftTrace, rightTrace) => {
+        const leftSelected = leftTrace.traceId === selectedTraceId ? 1 : 0
+        const rightSelected = rightTrace.traceId === selectedTraceId ? 1 : 0
+
+        if (leftSelected !== rightSelected) {
+          return leftSelected - rightSelected
+        }
+
+        return compareTraceOrder(leftTrace, rightTrace)
+      }),
+    [selectedTraceId, traces],
+  )
+
+  const shouldShowDenseNotice =
+    matrix.vocabularyOrder.length > FULL_VECTOR_LABEL_WARNING_WORD_LIMIT || matrix.maxStepCount > 14
+  const labelPreviewLimit = matrix.vocabularyOrder.length > 140 ? 12 : matrix.vocabularyOrder.length > 90 ? 15 : 20
+
+  return (
+    <div className="space-y-3">
+      {shouldShowDenseNotice ? (
+        <div className="rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs text-stone-600">
+          Dense inspection mode: the full matrix scales to fit the available width.
+          {layout.labelInterval > 1
+            ? ` Row labels are sampled every ${layout.labelInterval} rows to keep the matrix legible.`
+            : ''}
+        </div>
+      ) : null}
+
+      <div className="rounded-lg border border-stone-200 bg-stone-50/40">
+        <svg
+          viewBox={`0 0 ${layout.graphWidth} ${layout.graphHeight}`}
+          role="img"
+          aria-label="Full vocabulary vector matrix with repeated rows for each step"
+          className="block h-auto w-full"
+          preserveAspectRatio="xMinYMin meet"
+        >
+          {matrix.columns.map((column, columnIndex) => {
+            const baseX =
+              FULL_VECTOR_PADDING_LEFT +
+              FULL_VECTOR_LABEL_WIDTH +
+              columnIndex * FULL_VECTOR_COLUMN_WIDTH +
+              FULL_VECTOR_COLUMN_WIDTH / 2
+            const visitedCellCount = column.cells.filter((cell) => cell.isVisited).length
+
+            return (
+              <g key={`full-vector-step-${column.stepIndex}`}>
+                <line
+                  x1={baseX}
+                  y1={FULL_VECTOR_PADDING_TOP - 16}
+                  x2={baseX}
+                  y2={layout.graphHeight - FULL_VECTOR_PADDING_BOTTOM + 6}
+                  stroke="#e7e5e4"
+                  strokeWidth={1}
+                />
+                <text
+                  x={baseX}
+                  y={26}
+                  textAnchor="middle"
+                  className="fill-stone-400 text-[11px] font-medium uppercase tracking-wide"
+                >
+                  {getStepLabel(column.stepIndex)}
+                </text>
+                <text
+                  x={baseX}
+                  y={42}
+                  textAnchor="middle"
+                  className="fill-stone-400 text-[10px]"
+                >
+                  {visitedCellCount} active
+                </text>
+              </g>
+            )
+          })}
+
+          {matrix.vocabularyOrder.map((word, rowIndex) => {
+            const rowY = FULL_VECTOR_PADDING_TOP + rowIndex * (FULL_VECTOR_ROW_HEIGHT + FULL_VECTOR_ROW_GAP)
+
+            return (
+              <g key={`full-vector-row-${word}`}>
+                <line
+                  x1={FULL_VECTOR_PADDING_LEFT + FULL_VECTOR_LABEL_WIDTH - 10}
+                  y1={rowY + FULL_VECTOR_ROW_HEIGHT / 2}
+                  x2={layout.graphWidth - FULL_VECTOR_PADDING_RIGHT}
+                  y2={rowY + FULL_VECTOR_ROW_HEIGHT / 2}
+                  stroke="#f5f5f4"
+                  strokeWidth={1}
+                />
+              </g>
+            )
+          })}
+
+          {matrix.columns.flatMap((column) =>
+            column.cells.map((cell) => {
+              const position = layout.positions.get(cell.nodeKey)
+
+              if (!position) {
+                return null
+              }
+
+              return (
+                <rect
+                  key={`matrix-cell-base-${cell.nodeKey}`}
+                  x={position.x}
+                  y={position.y}
+                  rx={4}
+                  ry={4}
+                  width={position.width}
+                  height={position.height}
+                  fill={cell.isVisited ? '#f5f5f4' : '#fafaf9'}
+                  stroke="#e7e5e4"
+                />
+              )
+            }),
+          )}
+
+          {sortedTraces.map((trace) => {
+            const points = trace.words
+              .map((word, stepIndex) => {
+                const position = layout.positions.get(getStepNodeKey(stepIndex, word))
+
+                if (!position) {
+                  return null
+                }
+
+                return `${position.x + position.width / 2},${position.y + position.height / 2}`
+              })
+              .filter(Boolean)
+
+            if (points.length === 0) {
+              return null
+            }
+
+            const isSelected = selectedTraceId === trace.traceId
+            const isMatched = highlightedTraceIds.has(trace.traceId)
+            const accent = getSelectionAccent(selectedTraceId)
+            const stroke = isSelected ? accent : isMatched ? accent : trace.isPrimary ? '#292524' : '#a8a29e'
+            const strokeOpacity = !activeSelection ? 0.32 : isSelected ? 0.94 : isMatched ? 0.82 : 0.08
+            const strokeWidth = isSelected ? 3 : isMatched ? 2.1 : 1.25
+
+            return (
+              <g key={trace.traceId}>
+                <polyline
+                  points={points.join(' ')}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={12}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Highlight path for ${trace.label}`}
+                  onClick={() => onSelectTrace(trace.traceId)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      onSelectTrace(trace.traceId)
+                    }
+                  }}
+                />
+                <polyline
+                  points={points.join(' ')}
+                  fill="none"
+                  stroke={stroke}
+                  strokeOpacity={strokeOpacity}
+                  strokeWidth={strokeWidth}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              </g>
+            )
+          })}
+
+          {matrix.columns.flatMap((column) =>
+            column.cells.map((cell) => {
+              if (!cell.isVisited) {
+                return null
+              }
+
+              const position = layout.positions.get(cell.nodeKey)
+
+              if (!position) {
+                return null
+              }
+
+              const isSelected = selectedNodeKey === cell.nodeKey
+              const isHighlighted = highlightedNodeKeys.has(cell.nodeKey)
+              const fill = isSelected
+                ? '#f59e0b'
+                : isHighlighted
+                  ? '#fde68a'
+                  : cell.count > 1
+                    ? '#fed7aa'
+                    : '#fef3c7'
+              const stroke = isSelected ? '#d97706' : isHighlighted ? '#f59e0b' : '#fdba74'
+              const opacity = !activeSelection ? 1 : isSelected ? 1 : isHighlighted ? 1 : 0.34
+              const graphNode: StepVocabularyNode = {
+                nodeKey: cell.nodeKey,
+                stepIndex: cell.stepIndex,
+                word: cell.word,
+                count: cell.count,
+                traceIds: cell.traceIds,
+              }
+
+              return (
+                <g
+                  key={`matrix-cell-active-${cell.nodeKey}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${cell.word} at ${getStepLabel(cell.stepIndex)}, ${cell.count} matching traces`}
+                  onClick={() => onSelectNode(graphNode)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      onSelectNode(graphNode)
+                    }
+                  }}
+                  opacity={opacity}
+                >
+                  <rect
+                    x={position.x}
+                    y={position.y}
+                    rx={4}
+                    ry={4}
+                    width={position.width}
+                    height={position.height}
+                    fill={fill}
+                    stroke={stroke}
+                  />
+                  <title>{`${cell.word} at ${getStepLabel(cell.stepIndex)} (${cell.count} matching traces)`}</title>
+                </g>
+              )
+            }),
+          )}
+
+          {matrix.vocabularyOrder.map((word, rowIndex) => {
+            if (rowIndex % layout.labelInterval !== 0) {
+              return null
+            }
+
+            const rowY = FULL_VECTOR_PADDING_TOP + rowIndex * (FULL_VECTOR_ROW_HEIGHT + FULL_VECTOR_ROW_GAP)
+
+            return (
+              <text
+                key={`full-vector-label-${word}`}
+                x={FULL_VECTOR_PADDING_LEFT + FULL_VECTOR_LABEL_WIDTH - 14}
+                y={rowY + 12}
+                textAnchor="end"
+                className="fill-stone-500 text-[11px] font-medium"
+              >
+                {getWordPreview(word, labelPreviewLimit)}
+              </text>
+            )
+          })}
+        </svg>
+      </div>
+    </div>
+  )
+}
+
 const SelectionPanel = ({
   activeTab,
   traces,
@@ -867,10 +1229,14 @@ const SelectionPanel = ({
     return traces.filter((trace) => highlightedTraceIds.has(trace.traceId))
   }, [highlightedTraceIds, selectedTrace, traces])
 
+  const isFullVectorCellSelection = activeTab === 'fullVector' && selectedStepNode !== null
+
   const summaryLabel = selectedTrace
     ? `Trace selected: ${selectedTrace.label}`
     : selectedStepNode
-      ? `Exact node selected: ${selectedStepNode.word} at ${getStepLabel(selectedStepNode.stepIndex)}`
+      ? isFullVectorCellSelection
+        ? `Exact cell selected: ${selectedStepNode.word} at ${getStepLabel(selectedStepNode.stepIndex)}`
+        : `Exact node selected: ${selectedStepNode.word} at ${getStepLabel(selectedStepNode.stepIndex)}`
       : selectedGlobalWord
         ? `Global word selected: ${selectedGlobalWord.word}`
         : 'No active selection'
@@ -928,12 +1294,18 @@ const SelectionPanel = ({
 
         {selectedStepNode ? (
           <div className="rounded-lg border border-stone-200 bg-white px-3 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-stone-400">Exact node</p>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-stone-400">
+              {isFullVectorCellSelection ? 'Exact cell' : 'Exact node'}
+            </p>
             <p className="mt-1 text-sm font-semibold text-stone-900">
               {selectedStepNode.word} at {getStepLabel(selectedStepNode.stepIndex)}
             </p>
             <p className="mt-2 text-xs text-stone-500">
-              {selectedStepNode.count} matching {selectedStepNode.count === 1 ? 'trace' : 'traces'}
+              {isFullVectorCellSelection
+                ? `${selectedStepNode.count} matching ${
+                    selectedStepNode.count === 1 ? 'trace visits' : 'traces visit'
+                  } this row/column cell`
+                : `${selectedStepNode.count} matching ${selectedStepNode.count === 1 ? 'trace' : 'traces'}`}
             </p>
           </div>
         ) : null}
@@ -966,7 +1338,7 @@ const SelectionPanel = ({
 
           {matchedTraces.length === 0 ? (
             <p className="mt-2 text-xs text-stone-500">
-              Click a node or a path to inspect which traces and words it touches.
+              Click a node, cell, or path to inspect which traces and words it touches.
             </p>
           ) : (
             <div className="mt-3 space-y-2">

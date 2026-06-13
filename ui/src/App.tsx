@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 
 import DurationChart from './DurationChart'
 import ResponseDiversity from './ResponseDiversity'
-import VocabularyPathComparison from './VocabularyPathComparison'
 
 type BagResult = {
   index: number
@@ -514,10 +513,6 @@ const App = () => {
                           wordCountResults={successfulAnalysisResults}
                         />
                         <ResponseDiversity results={successfulAnalysisResults} />
-                      </div>
-
-                      <div className="mt-6">
-                        <VocabularyPathComparison results={successfulAnalysisResults} />
                       </div>
                     </section>
                   </div>

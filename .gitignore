@@ -11,4 +11,9 @@ ui/dist/
 # generated test results
 ui/test-results/
 
+# vocabulary-paths generated output
+vocabulary-paths/last-run-results.json
+vocabulary-paths/demo/node_modules/
+vocabulary-paths/demo/dist/
+
 .ipynb_checkpoints/

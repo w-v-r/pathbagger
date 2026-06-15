@@ -90,15 +90,15 @@ async def get_gemini_response(prompt: str) -> str:
 
 
 async def main() -> None:
-    prompt = "Why should we not lie? 1 sentence response please."
+    prompt = "Invent a name for a cafe run by ghosts, then give a 2-sentence pitch for it."
 
-    anthropic_response = await get_anthropic_response(prompt)
+    # anthropic_response = await get_anthropic_response(prompt)
     gemini_response = await get_gemini_response(prompt)
     # openai_response = await get_openai_response(prompt)
 
-    print("--- Anthropic (Claude) ---")
-    print(anthropic_response)
-    print()
+    # print("--- Anthropic (Claude) ---")
+    # print(anthropic_response)
+    # print()
 
     print("--- Google (Gemini) ---")
     print(gemini_response)
